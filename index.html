@@ -107,11 +107,19 @@
 
     <div class="row">
       <select id="voice">
-        <option value="Carmit">Carmit (אישה)</option>
-        <option value="he-IL-Standard-A">Google A (אישה)</option>
-        <option value="he-IL-Standard-B">Google B (גבר)</option>
-        <option value="he-IL-Standard-C">Google C (אישה)</option>
-        <option value="he-IL-Standard-D">Google D (גבר)</option>
+        <optgroup label="קולות גבריים">
+          <option value="he-IL-Standard-B">גבר 1 (Google B)</option>
+          <option value="he-IL-Standard-D">גבר 2 (Google D)</option>
+          <option value="he-IL-Wavenet-B">גבר 3 (Wavenet B)</option>
+          <option value="he-IL-Wavenet-D">גבר 4 (Wavenet D)</option>
+        </optgroup>
+        <optgroup label="קולות נשיים">
+          <option value="Carmit">אישה - Carmit</option>
+          <option value="he-IL-Standard-A">אישה 1 (Google A)</option>
+          <option value="he-IL-Standard-C">אישה 2 (Google C)</option>
+          <option value="he-IL-Wavenet-A">אישה 3 (Wavenet A)</option>
+          <option value="he-IL-Wavenet-C">אישה 4 (Wavenet C)</option>
+        </optgroup>
       </select>
       <button id="go">המר והורד MP3</button>
     </div>
