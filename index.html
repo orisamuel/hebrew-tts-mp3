@@ -106,21 +106,6 @@
     <div class="counter"><span id="count">0</span> תווים</div>
 
     <div class="row">
-      <select id="voice">
-        <optgroup label="קולות גבריים">
-          <option value="he-IL-Standard-B">גבר 1 (Google B)</option>
-          <option value="he-IL-Standard-D">גבר 2 (Google D)</option>
-          <option value="he-IL-Wavenet-B">גבר 3 (Wavenet B)</option>
-          <option value="he-IL-Wavenet-D">גבר 4 (Wavenet D)</option>
-        </optgroup>
-        <optgroup label="קולות נשיים">
-          <option value="Carmit">אישה - Carmit</option>
-          <option value="he-IL-Standard-A">אישה 1 (Google A)</option>
-          <option value="he-IL-Standard-C">אישה 2 (Google C)</option>
-          <option value="he-IL-Wavenet-A">אישה 3 (Wavenet A)</option>
-          <option value="he-IL-Wavenet-C">אישה 4 (Wavenet C)</option>
-        </optgroup>
-      </select>
       <button id="go">המר והורד MP3</button>
     </div>
 
@@ -130,7 +115,6 @@
 
 <script>
   const textEl = document.getElementById('text');
-  const voiceEl = document.getElementById('voice');
   const btn = document.getElementById('go');
   const statusEl = document.getElementById('status');
   const player = document.getElementById('player');
@@ -149,12 +133,13 @@
     statusEl.className = 'status';
   }
 
-  // מחלק טקסט ארוך למקטעים קטנים (כדי לא להיתקל במגבלות API)
-  function chunkText(text, maxLen = 300) {
-    const sentences = text.split(/([.!?،;\n]+)/);
+  // Google Translate TTS מוגבל ל-~200 תווים בקריאה אחת
+  function chunkText(text, maxLen = 180) {
+    if (text.length <= maxLen) return [text];
+    const parts = text.split(/([.!?؛;\n]+|\s+)/);
     const chunks = [];
     let current = '';
-    for (const part of sentences) {
+    for (const part of parts) {
       if ((current + part).length > maxLen && current) {
         chunks.push(current.trim());
         current = part;
@@ -166,9 +151,10 @@
     return chunks.filter(c => c.length > 0);
   }
 
-  async function fetchTTS(text, voice) {
-    const url = `https://api.streamelements.com/kappa/v2/speech?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(text)}`;
-    const res = await fetch(url);
+  async function fetchTTS(text) {
+    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=he&client=tw-ob&q=${encodeURIComponent(text)}`;
+    const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(ttsUrl)}`;
+    const res = await fetch(proxyUrl);
     if (!res.ok) throw new Error(`שגיאת רשת: ${res.status}`);
     return await res.blob();
   }
@@ -182,7 +168,6 @@
 
     btn.disabled = true;
     player.classList.remove('show');
-    const voice = voiceEl.value;
 
     try {
       const chunks = chunkText(text);
@@ -191,7 +176,7 @@
       const blobs = [];
       for (let i = 0; i < chunks.length; i++) {
         setStatus(`ממיר מקטע ${i + 1} מתוך ${chunks.length}...`, 'info');
-        const blob = await fetchTTS(chunks[i], voice);
+        const blob = await fetchTTS(chunks[i]);
         blobs.push(blob);
       }
 
