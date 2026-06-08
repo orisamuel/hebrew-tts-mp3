@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>טקסט לדיבור - הורדת MP3</title>
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -23,19 +24,11 @@
     width: 100%;
     max-width: 600px;
   }
-  h1 {
-    font-size: 24px;
-    color: #2d3748;
-    margin-bottom: 8px;
-  }
-  .subtitle {
-    color: #718096;
-    font-size: 14px;
-    margin-bottom: 24px;
-  }
+  h1 { font-size: 24px; color: #2d3748; margin-bottom: 8px; }
+  .subtitle { color: #718096; font-size: 14px; margin-bottom: 24px; }
   textarea {
     width: 100%;
-    min-height: 180px;
+    min-height: 160px;
     padding: 14px;
     border: 2px solid #e2e8f0;
     border-radius: 10px;
@@ -66,6 +59,8 @@
     border: 2px solid #e2e8f0;
     color: #2d3748;
     outline: none;
+    flex: 1;
+    min-width: 180px;
   }
   button {
     background: linear-gradient(135deg, #667eea, #764ba2);
@@ -74,8 +69,14 @@
     flex: 1;
     transition: transform 0.1s, opacity 0.2s;
   }
+  button.secondary {
+    background: #fff;
+    color: #667eea;
+    border: 2px solid #667eea;
+  }
   button:hover:not(:disabled) { transform: translateY(-1px); }
   button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .controls { display: flex; gap: 8px; margin-top: 16px; }
   .status {
     margin-top: 16px;
     padding: 12px;
@@ -95,18 +96,57 @@
     color: #a0aec0;
     margin-top: 6px;
   }
+  .hint {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: #fffaf0;
+    border-right: 3px solid #ed8936;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #7b341e;
+    display: none;
+  }
+  .hint.show { display: block; }
+  .range-row {
+    display: flex;
+    gap: 12px;
+    margin-top: 12px;
+    align-items: center;
+    font-size: 13px;
+    color: #4a5568;
+  }
+  .range-row label { display: flex; align-items: center; gap: 6px; flex: 1; }
+  .range-row input[type="range"] { flex: 1; }
 </style>
 </head>
 <body>
   <div class="card">
     <h1>טקסט לדיבור</h1>
-    <p class="subtitle">הקלידו טקסט בעברית, לחצו על הכפתור והורידו קובץ MP3</p>
+    <p class="subtitle">הקלידו טקסט בעברית, בחרו קול, והורידו קובץ MP3</p>
 
     <textarea id="text" placeholder="כתבו כאן את הטקסט שלכם בעברית..."></textarea>
     <div class="counter"><span id="count">0</span> תווים</div>
 
     <div class="row">
-      <button id="go">המר והורד MP3</button>
+      <select id="voice"></select>
+    </div>
+
+    <div class="range-row">
+      <label>מהירות: <span id="rateVal">1.0</span>
+        <input type="range" id="rate" min="0.5" max="2" step="0.1" value="1">
+      </label>
+      <label>גובה: <span id="pitchVal">1.0</span>
+        <input type="range" id="pitch" min="0.5" max="2" step="0.1" value="1">
+      </label>
+    </div>
+
+    <div class="controls">
+      <button id="preview" class="secondary">השמע בלבד</button>
+      <button id="download">הקלט והורד MP3</button>
+    </div>
+
+    <div id="hint" class="hint">
+      💡 כשייפתח חלון השיתוף — בחרו את הלשונית הזו והפעילו את "Share tab audio" (שתף אודיו של הלשונית).
     </div>
 
     <div id="status" class="status"></div>
@@ -115,95 +155,212 @@
 
 <script>
   const textEl = document.getElementById('text');
-  const btn = document.getElementById('go');
+  const voiceEl = document.getElementById('voice');
+  const previewBtn = document.getElementById('preview');
+  const downloadBtn = document.getElementById('download');
   const statusEl = document.getElementById('status');
+  const hintEl = document.getElementById('hint');
   const player = document.getElementById('player');
   const countEl = document.getElementById('count');
+  const rateEl = document.getElementById('rate');
+  const pitchEl = document.getElementById('pitch');
+  const rateVal = document.getElementById('rateVal');
+  const pitchVal = document.getElementById('pitchVal');
 
-  textEl.addEventListener('input', () => {
-    countEl.textContent = textEl.value.length;
-  });
+  textEl.addEventListener('input', () => { countEl.textContent = textEl.value.length; });
+  rateEl.addEventListener('input', () => { rateVal.textContent = rateEl.value; });
+  pitchEl.addEventListener('input', () => { pitchVal.textContent = pitchEl.value; });
 
   function setStatus(msg, kind = 'info') {
     statusEl.textContent = msg;
     statusEl.className = `status show ${kind}`;
   }
+  function clearStatus() { statusEl.className = 'status'; }
 
-  function clearStatus() {
-    statusEl.className = 'status';
-  }
+  // טעינת קולות בעברית
+  function loadVoices() {
+    const all = speechSynthesis.getVoices();
+    const hebrew = all.filter(v => v.lang.toLowerCase().startsWith('he'));
+    const list = hebrew.length ? hebrew : all;
 
-  // Google Translate TTS מוגבל ל-~200 תווים בקריאה אחת
-  function chunkText(text, maxLen = 180) {
-    if (text.length <= maxLen) return [text];
-    const parts = text.split(/([.!?؛;\n]+|\s+)/);
-    const chunks = [];
-    let current = '';
-    for (const part of parts) {
-      if ((current + part).length > maxLen && current) {
-        chunks.push(current.trim());
-        current = part;
-      } else {
-        current += part;
-      }
+    voiceEl.innerHTML = '';
+    list.forEach((v, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = `${v.name} (${v.lang})`;
+      voiceEl.appendChild(opt);
+    });
+    voiceEl._voices = list;
+
+    if (!hebrew.length) {
+      setStatus('לא נמצאו קולות עבריים במערכת. ב-Windows: התקן Hebrew language pack.', 'error');
     }
-    if (current.trim()) chunks.push(current.trim());
-    return chunks.filter(c => c.length > 0);
+  }
+  loadVoices();
+  speechSynthesis.addEventListener('voiceschanged', loadVoices);
+
+  function getSelectedVoice() {
+    const idx = parseInt(voiceEl.value, 10);
+    return voiceEl._voices ? voiceEl._voices[idx] : null;
   }
 
-  async function fetchTTS(text) {
-    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=he&client=tw-ob&q=${encodeURIComponent(text)}`;
-    const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(ttsUrl)}`;
-    const res = await fetch(proxyUrl);
-    if (!res.ok) throw new Error(`שגיאת רשת: ${res.status}`);
-    return await res.blob();
+  function makeUtterance(text) {
+    const u = new SpeechSynthesisUtterance(text);
+    const voice = getSelectedVoice();
+    if (voice) u.voice = voice;
+    u.lang = voice ? voice.lang : 'he-IL';
+    u.rate = parseFloat(rateEl.value);
+    u.pitch = parseFloat(pitchEl.value);
+    return u;
   }
 
-  btn.addEventListener('click', async () => {
+  // טריק נגד הבאג של Chrome שעוצר אחרי ~15 שניות
+  function startHeartbeat() {
+    const id = setInterval(() => {
+      if (!speechSynthesis.speaking) { clearInterval(id); return; }
+      speechSynthesis.pause();
+      speechSynthesis.resume();
+    }, 13000);
+    return id;
+  }
+
+  // השמעה בלבד
+  previewBtn.addEventListener('click', () => {
     const text = textEl.value.trim();
-    if (!text) {
-      setStatus('אנא הזינו טקסט', 'error');
+    if (!text) { setStatus('אנא הזינו טקסט', 'error'); return; }
+
+    speechSynthesis.cancel();
+    clearStatus();
+    const u = makeUtterance(text);
+    u.onend = () => clearStatus();
+    u.onerror = (e) => setStatus('שגיאה: ' + e.error, 'error');
+    speechSynthesis.speak(u);
+    startHeartbeat();
+    setStatus('משמיע...', 'info');
+  });
+
+  // הקלטה והורדה
+  downloadBtn.addEventListener('click', async () => {
+    const text = textEl.value.trim();
+    if (!text) { setStatus('אנא הזינו טקסט', 'error'); return; }
+
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setStatus('הדפדפן לא תומך בלכידת אודיו. נסו Chrome/Edge על מחשב.', 'error');
       return;
     }
 
-    btn.disabled = true;
+    downloadBtn.disabled = true;
+    previewBtn.disabled = true;
     player.classList.remove('show');
+    hintEl.classList.add('show');
+    setStatus('בקרוב ייפתח חלון שיתוף — סמנו "Share tab audio" ובחרו את הלשונית הזו', 'info');
 
+    let displayStream;
     try {
-      const chunks = chunkText(text);
-      setStatus(`ממיר... (${chunks.length} מקטעים)`, 'info');
-
-      const blobs = [];
-      for (let i = 0; i < chunks.length; i++) {
-        setStatus(`ממיר מקטע ${i + 1} מתוך ${chunks.length}...`, 'info');
-        const blob = await fetchTTS(chunks[i]);
-        blobs.push(blob);
-      }
-
-      // איחוד הקבצים (MP3 ניתן לשרשור פשוט)
-      const finalBlob = new Blob(blobs, { type: 'audio/mpeg' });
-      const url = URL.createObjectURL(finalBlob);
-
-      // הצגת נגן
-      player.src = url;
-      player.classList.add('show');
-
-      // הורדה אוטומטית
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `tts-${Date.now()}.mp3`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-
-      setStatus('המרה הושלמה! הקובץ ירד אוטומטית', 'success');
-    } catch (err) {
-      console.error(err);
-      setStatus(`שגיאה: ${err.message}`, 'error');
-    } finally {
-      btn.disabled = false;
+      displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'browser' },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        preferCurrentTab: true
+      });
+    } catch (e) {
+      hintEl.classList.remove('show');
+      setStatus('השיתוף בוטל', 'error');
+      downloadBtn.disabled = false;
+      previewBtn.disabled = false;
+      return;
     }
+
+    hintEl.classList.remove('show');
+
+    const audioTracks = displayStream.getAudioTracks();
+    if (audioTracks.length === 0) {
+      displayStream.getTracks().forEach(t => t.stop());
+      setStatus('לא סומן "שתף אודיו של הלשונית" — נסו שוב וסמנו את התיבה', 'error');
+      downloadBtn.disabled = false;
+      previewBtn.disabled = false;
+      return;
+    }
+
+    // משחררים את ה-video, צריך רק אודיו
+    displayStream.getVideoTracks().forEach(t => t.stop());
+
+    const audioStream = new MediaStream([audioTracks[0]]);
+    const recorder = new MediaRecorder(audioStream, { mimeType: 'audio/webm' });
+    const chunks = [];
+    recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+
+    recorder.onstop = async () => {
+      audioStream.getTracks().forEach(t => t.stop());
+      try {
+        setStatus('מקודד ל-MP3...', 'info');
+        const webmBlob = new Blob(chunks, { type: 'audio/webm' });
+        const mp3Blob = await webmToMp3(webmBlob);
+
+        const url = URL.createObjectURL(mp3Blob);
+        player.src = url;
+        player.classList.add('show');
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `tts-${Date.now()}.mp3`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        setStatus('בוצע! הקובץ ירד אוטומטית', 'success');
+      } catch (e) {
+        console.error(e);
+        setStatus('שגיאה בקידוד: ' + e.message, 'error');
+      } finally {
+        downloadBtn.disabled = false;
+        previewBtn.disabled = false;
+      }
+    };
+
+    recorder.start();
+    setStatus('מקליט ומדבר...', 'info');
+
+    speechSynthesis.cancel();
+    const u = makeUtterance(text);
+    u.onend = () => setTimeout(() => recorder.stop(), 500);
+    u.onerror = (e) => {
+      setStatus('שגיאה: ' + e.error, 'error');
+      try { recorder.stop(); } catch {}
+    };
+    speechSynthesis.speak(u);
+    startHeartbeat();
   });
+
+  // קידוד WebM → MP3 בדפדפן באמצעות lamejs
+  async function webmToMp3(webmBlob) {
+    const arrayBuffer = await webmBlob.arrayBuffer();
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    audioCtx.close();
+
+    const sampleRate = audioBuffer.sampleRate;
+    const samples = audioBuffer.length;
+    const float32 = audioBuffer.getChannelData(0); // מונו
+
+    const int16 = new Int16Array(samples);
+    for (let i = 0; i < samples; i++) {
+      const s = Math.max(-1, Math.min(1, float32[i]));
+      int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+
+    const encoder = new lamejs.Mp3Encoder(1, sampleRate, 128);
+    const blockSize = 1152;
+    const mp3Data = [];
+    for (let i = 0; i < int16.length; i += blockSize) {
+      const chunk = int16.subarray(i, i + blockSize);
+      const buf = encoder.encodeBuffer(chunk);
+      if (buf.length > 0) mp3Data.push(buf);
+    }
+    const tail = encoder.flush();
+    if (tail.length > 0) mp3Data.push(tail);
+
+    return new Blob(mp3Data, { type: 'audio/mp3' });
+  }
 </script>
 </body>
 </html>
